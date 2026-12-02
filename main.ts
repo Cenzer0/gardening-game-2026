@@ -1,18 +1,19 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Taman Panen — a best-gardening-game entry (Node 22, standard library only).
+// The game is this directory's game/ folder: plain static files a desktop
+// browser loads offline (game/index.html and its ES modules, no library and
+// no network request). Twelve days of Spring: plant five crops with different
+// harvest times, water the beds, hope for rain, and reach 500 coins for the
+// PANEN RAYA. This program hands the game in: it first runs Taman Panen's own
+// pre-flight checks (the page, the crop data, the screenshots), then copies
+// game/ and screenshots/ from beside this file to /output and writes
+// /output/dossier.json, the summary the judge reads, with the vendored
+// make.fun library.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,61 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// ---- Taman Panen pre-flight: fail fast, in plain words, before anything is copied ----
+// The five crops the game promises, with the harvest day each one needs. The
+// page itself carries the same table in game/src/config.js; this check reads the
+// shipped files, so a typo in either place stops the hand-in here instead of
+// reaching the judge as a game that cannot be finished.
+const TAMAN_PANEN_CROPS: ReadonlyArray<readonly [string, number]> = [
+  ['wortel', 2],
+  ['tomat', 3],
+  ['stroberi', 4],
+  ['jagung', 4],
+  ['labu', 5],
+];
+const TAMAN_PANEN_TARGET_COINS = 500;
+
+function tamanPanenPreflight(root: string): string[] {
+  const problems: string[] = [];
+  const gameDir = join(root, 'game');
+  const indexPath = join(gameDir, 'index.html');
+  if (!existsSync(indexPath)) problems.push('game/index.html is missing');
+  const dataPath = join(gameDir, 'src', 'config.js');
+  if (!existsSync(dataPath)) {
+    problems.push('game/src/config.js is missing');
+  } else {
+    const dataText = readFileSync(dataPath, 'utf8');
+    for (const [crop, days] of TAMAN_PANEN_CROPS) {
+      if (!dataText.includes(`id: '${crop}'`)) problems.push(`game/src/config.js never defines the ${crop} crop`);
+      if (!dataText.includes(`growDays: ${days}`)) problems.push(`game/src/config.js never gives a ${days}-day harvest`);
+    }
+    if (!dataText.includes(`targetCoins: ${TAMAN_PANEN_TARGET_COINS}`)) {
+      problems.push(`game/src/config.js never sets the ${TAMAN_PANEN_TARGET_COINS}-coin PANEN RAYA target`);
+    }
+  }
+  const shotsDir = join(root, 'screenshots');
+  if (!existsSync(shotsDir)) {
+    problems.push('screenshots/ is missing');
+  } else {
+    const shots = readdirSync(shotsDir).filter((name) => !name.startsWith('.')).sort();
+    if (shots.length < 3 || shots.length > 4) {
+      problems.push(`screenshots/ holds ${shots.length} images, need 3 or 4`);
+    }
+    for (const name of shots) {
+      const size = lstatSync(join(shotsDir, name)).size;
+      if (size > 262144) problems.push(`screenshots/${name} is ${size} bytes (max 262144)`);
+    }
+  }
+  return problems;
+}
+
+const preflightProblems = tamanPanenPreflight(here);
+if (preflightProblems.length > 0) {
+  for (const problem of preflightProblems) console.error(`taman-panen pre-flight: ${problem}`);
+  process.exitCode = 1;
+  throw new Error(`taman-panen pre-flight failed (${preflightProblems.length} problem${preflightProblems.length === 1 ? '' : 's'})`);
+}
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
@@ -49,6 +105,13 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+if (process.exitCode !== 1) {
+  const shotCount = readdirSync(join(here, 'screenshots')).filter((name) => !name.startsWith('.')).length;
+  console.log(
+    `taman-panen: handed in ${TAMAN_PANEN_CROPS.length} crops, target ${TAMAN_PANEN_TARGET_COINS} coins, ${shotCount} screenshots -> ${out}/dossier.json`,
+  );
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
